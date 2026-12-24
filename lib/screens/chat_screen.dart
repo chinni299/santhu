@@ -304,6 +304,11 @@ class _ChatScreenState extends State<ChatScreen> {
     return rawMessage.toString();
   }
 
+  int? _parseInt(dynamic value) {
+    if (value is int) return value;
+    return int.tryParse(value?.toString() ?? '');
+  }
+
   Future<void> _loadAuthHeaders() async {
     final headers = await AuthService.getAuthHeadersForUser(widget.currentUserId);
     if (mounted) {
@@ -784,8 +789,13 @@ class _ChatScreenState extends State<ChatScreen> {
               final isMe = int.tryParse((mem['sender_id'] ?? '').toString()) == widget.currentUserId;
               final year = mem['year_sent']?.toString() ?? '';
               final nowYear = DateTime.now().year;
-              final yearsAgo = year.isNotEmpty ? (nowYear - int.parse(year)) : null;
-              final label = yearsAgo == 1 ? '1 year ago' : '$yearsAgo years ago';
+              final sentYear = int.tryParse(year);
+              final yearsAgo = sentYear == null ? null : nowYear - sentYear;
+              final label = yearsAgo == null
+                  ? 'On this day'
+                  : yearsAgo == 1
+                      ? '1 year ago'
+                      : '$yearsAgo years ago';
               final attachmentType = mem['attachment_type'];
               final preview = attachmentType == 'image'
                   ? '📷 Photo'
@@ -984,6 +994,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _initSocket() async {
     final token = await AuthService.ensureToken(widget.currentUserId);
 
+    if (!mounted) return;
     if (token == null || token.isEmpty) {
       debugPrint('âš  Chat: Could not obtain token â€” running in local mode');
       return;
@@ -1127,7 +1138,7 @@ class _ChatScreenState extends State<ChatScreen> {
         'replyIsDeleted': replyIsDeleted,
         'reply_is_deleted': replyIsDeleted,
         // Strict message ownership based on senderId
-        'isMe': senderId != null && int.parse(senderId.toString()) == widget.currentUserId,
+        'isMe': _parseInt(senderId) == widget.currentUserId,
         'isDelivered': data['is_delivered'] == true || data['isDelivered'] == true || isRead,
         'is_delivered': data['is_delivered'] == true || data['isDelivered'] == true || isRead,
         'isRead': isRead,
@@ -1210,7 +1221,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
       _scrollToBottom();
 
-      if (senderId != null && int.parse(senderId.toString()) != widget.currentUserId) {
+      final parsedSenderId = _parseInt(senderId);
+      if (parsedSenderId != null && parsedSenderId != widget.currentUserId) {
         _markDelivered();
         _markSeen();
       }
@@ -1220,7 +1232,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (data == null) return;
 
       final readerId = data['readerId'] ?? data['reader_id'];
-      if (readerId != null && int.parse(readerId.toString()) == widget.currentUserId) return;
+      if (_parseInt(readerId) == widget.currentUserId) return;
 
       final List? seenIds = data['seenMessageIds'];
 
@@ -1247,7 +1259,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (data == null) return;
 
       final recipientId = data['recipientId'] ?? data['recipient_id'];
-      if (recipientId != null && int.parse(recipientId.toString()) == widget.currentUserId) return;
+      if (_parseInt(recipientId) == widget.currentUserId) return;
 
       final List? deliveredIds = data['deliveredMessageIds'];
 
@@ -1330,9 +1342,10 @@ class _ChatScreenState extends State<ChatScreen> {
     socket?.on('typing', (data) {
       if (data == null) return;
       final senderId = data['senderId'] ?? data['sender_id'];
-      if (senderId != null && int.parse(senderId.toString()) == widget.currentUserId) return;
+      final parsedSenderId = _parseInt(senderId);
+      if (parsedSenderId == null || parsedSenderId == widget.currentUserId) return;
 
-      final name = data['userName'] ?? (senderId != null && int.parse(senderId.toString()) == 1 ? 'User 1' : 'User 2');
+      final name = data['userName'] ?? (parsedSenderId == 1 ? 'User 1' : 'User 2');
 
       if (!mounted) return;
       setState(() {
@@ -1344,7 +1357,8 @@ class _ChatScreenState extends State<ChatScreen> {
     socket?.on('stopTyping', (data) {
       if (data == null) return;
       final senderId = data['senderId'] ?? data['sender_id'];
-      if (senderId != null && int.parse(senderId.toString()) == widget.currentUserId) return;
+      final parsedSenderId = _parseInt(senderId);
+      if (parsedSenderId == null || parsedSenderId == widget.currentUserId) return;
 
       if (!mounted) return;
       setState(() {
@@ -1371,7 +1385,8 @@ class _ChatScreenState extends State<ChatScreen> {
     socket?.on('userOnline', (data) {
       if (data == null) return;
       final userId = data['userId'] ?? data['user_id'];
-      if (userId != null && int.parse(userId.toString()) == widget.currentUserId) return;
+      final parsedUserId = _parseInt(userId);
+      if (parsedUserId == null || parsedUserId == widget.currentUserId) return;
 
       if (!mounted) return;
       setState(() {
@@ -1539,7 +1554,8 @@ class _ChatScreenState extends State<ChatScreen> {
     socket?.on('userOffline', (data) {
       if (data == null) return;
       final userId = data['userId'] ?? data['user_id'];
-      if (userId != null && int.parse(userId.toString()) == widget.currentUserId) return;
+      final parsedUserId = _parseInt(userId);
+      if (parsedUserId == null || parsedUserId == widget.currentUserId) return;
 
       final rawLastSeen = data['lastSeenAt'] ?? data['last_seen_at'];
 
@@ -1565,18 +1581,21 @@ class _ChatScreenState extends State<ChatScreen> {
 
       if (!mounted) return;
 
-      if (userId != null && int.parse(userId.toString()) == widget.currentUserId) {
+      final parsedUserId = _parseInt(userId);
+      if (parsedUserId == widget.currentUserId) {
         setState(() {
           unreadCount = 0;
         });
         return;
       }
 
-      if (senderId != null && int.parse(senderId.toString()) != widget.currentUserId) {
+      final parsedSenderId = _parseInt(senderId);
+      if (parsedSenderId != null && parsedSenderId != widget.currentUserId) {
         final count = data['unreadCount'];
-        if (count != null) {
+        final parsedCount = _parseInt(count);
+        if (parsedCount != null) {
           setState(() {
-            unreadCount = int.parse(count.toString());
+            unreadCount = parsedCount;
           });
         }
       }
@@ -3045,9 +3064,11 @@ class _ChatScreenState extends State<ChatScreen> {
       if (response.statusCode == 200) {
         final data = jsonDecode(utf8.decode(response.bodyBytes));
         if (data['success'] == true && data['unreadCount'] != null) {
+          final parsedCount = _parseInt(data['unreadCount']);
+          if (parsedCount == null) return;
           if (!mounted) return;
           setState(() {
-            unreadCount = int.parse(data['unreadCount'].toString());
+            unreadCount = parsedCount;
           });
         }
       }
@@ -3068,24 +3089,11 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     try {
-      var headers = await AuthService.getAuthHeadersForUser(widget.currentUserId);
-      var response = await http.get(
+      final headers = await AuthService.getAuthHeadersForUser(widget.currentUserId);
+      final response = await http.get(
         Uri.parse('$baseUrl/messages/${widget.conversationId}'),
         headers: headers,
       );
-
-      // Auto-retry if token is invalid or expired
-      if (response.statusCode == 401 || response.statusCode == 403) {
-        final email = widget.currentUserId == 1 ? 'user1@example.com' : 'user2@example.com';
-        final loginRes = await AuthService.login(email, 'password123');
-        if (loginRes['success'] == true && loginRes['token'] != null) {
-          headers = await AuthService.getAuthHeadersForUser(widget.currentUserId);
-          response = await http.get(
-            Uri.parse('$baseUrl/messages/${widget.conversationId}'),
-            headers: headers,
-          );
-        }
-      }
 
       if (response.statusCode == 200) {
         final data = jsonDecode(utf8.decode(response.bodyBytes));
@@ -3161,8 +3169,7 @@ class _ChatScreenState extends State<ChatScreen> {
               'replyIsDeleted': replyIsDeleted,
               'reply_is_deleted': replyIsDeleted,
               // Strict message ownership based on senderId
-              'isMe': (item['sender_id'] ?? item['senderId']) != null &&
-                     int.parse((item['sender_id'] ?? item['senderId']).toString()) == widget.currentUserId,
+              'isMe': _parseInt(item['sender_id'] ?? item['senderId']) == widget.currentUserId,
               'isDelivered': isDelivered,
               'is_delivered': isDelivered,
               'isRead': isRead,
